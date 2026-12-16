@@ -1,0 +1,11 @@
+# 原始数据与中间产物不入库（体积大，可由 README 中的 GEO 编号重新下载）
+raw/
+work/*.h5ad
+work/*.npy
+work/__pycache__/
+notebook/.ipynb_checkpoints/
+
+# 日志与本地凭据
+*.log
+.git_token
+.env

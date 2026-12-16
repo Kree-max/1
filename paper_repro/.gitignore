@@ -9,3 +9,6 @@ notebook/.ipynb_checkpoints/
 *.log
 .git_token
 .env
+
+# 由 notebook 导出的 HTML 中间文件
+*.html

@@ -83,6 +83,47 @@ Homo_sapiens.GRCh37.87.gtf.gz    # 基因注释
 """)
 
 md(r"""
+## 数据查看
+
+先看一眼各输入文件长什么样：细胞注释表、计数矩阵、TP63 summits（BED）、
+STAT1 active regions（TSV）和 bigWig 信号轨道。
+""")
+
+rc(r"""
+# ---- 数据查看：各输入文件的前几行 ----
+import gzip
+
+print("1) GSE160269 CD45− 细胞注释（空格分隔，cell / sample / annotated_type）")
+print(pd.read_csv(f"{RAW}/GSE160269_CD45neg_cells.txt.gz", sep=r"\s+", nrows=5))
+print("\n2) GSE160269 CD45+ 细胞注释")
+print(pd.read_csv(f"{RAW}/GSE160269_CD45pos_cells.txt.gz", sep=r"\s+", nrows=5))
+
+print("\n3) 计数矩阵（空格分隔，首行是细胞名，首列是基因名）")
+with gzip.open(f"{RAW}/GSE160269_CD45neg_UMIs.txt.gz", "rt") as fh:
+    hdr = fh.readline().split()
+    row = fh.readline().split()
+print("   细胞数 =", len(hdr), "| 首行前 4 个细胞名:", hdr[:4])
+print("   首个基因:", row[0], "| 前 6 个表达值:", row[1:7])
+
+print("\n4) GSE46837 TP63 summits（BED，无表头 5 列）")
+print(pd.read_csv(f"{RAW}/peaks/GSM1139032_KYSE70_AF2018_summits.bed.gz", sep="\t",
+                  header=None, names=["chr", "start", "end", "name", "score"], nrows=5))
+
+print("\n5) GSE78212 STAT1 active regions（前 8 列）")
+print(pd.read_csv(f"{RAW}/GSE78212_STAT1_Analysis.txt.gz", sep="\t",
+                  usecols=range(8), nrows=5))
+print("   全部列:", list(pd.read_csv(f"{RAW}/GSE78212_STAT1_Analysis.txt.gz",
+                                        sep="\t", nrows=1).columns))
+
+print("\n6) GSE148920 bigWig（TE5 TP63 ChIP）")
+_bw = pyBigWig.open(f"{RAW}/GSM4486150_TE5_Scramble_TP63_ChIP.bw")
+print("   header:", {k: _bw.header()[k] for k in ("nBasesCovered", "minVal", "maxVal")})
+print("   染色体数:", len(_bw.chroms()))
+print("   chr1:1,000,000-1,001,000 的区间值:", _bw.intervals("chr1", 1000000, 1001000)[:3])
+_bw.close()
+""")
+
+md(r"""
 ## Fig. 3A — CD45⁻ 细胞的 t-SNE（细胞类型 / TP63 表达）
 
 原文用 GSE160269 的 60 例 ESCC 肿瘤 + 4 例癌旁样本的 CD45⁻ 细胞（97,631 个）做 t-SNE。
@@ -177,6 +218,40 @@ neg.var["mt"] = neg.var_names.str.upper().str.startswith("MT-")
 sc.pp.calculate_qc_metrics(neg, qc_vars=["mt"], inplace=True, percent_top=None)
 print(neg.obs[["n_genes_by_counts", "pct_counts_mt"]].describe().loc[["mean", "50%", "max"]])
 print("cells:", neg.n_obs, "genes:", neg.n_vars)
+""")
+
+md(r"""
+## 质控（QC）
+
+- **scRNA-seq**：计算每个细胞的基因数（`n_genes_by_counts`）、UMI 总数和线粒体 reads 比例，
+  画出分布检查。GSE160269 的计数矩阵是原作者 Zhang *et al.* 质控后的版本，
+  97,631 个 CD45⁻ 细胞与原文一致；如果再按常见阈值过滤会偏离原文（见下面数字），
+  因此这里**只记录 QC 指标、不额外过滤**。T 细胞矩阵同理（20,013 个 T 细胞中
+  仅 118 个线粒体比例 ≥10%）。
+- **ChIP-seq**：用两个不依赖 reads 的指标检查信号：① 峰中心相对侧翼的富集倍数；
+  ② TP63 敲低后中心信号是否下降（特异性）。
+""")
+
+rc(r"""
+# ---- QC 1：CD45− 细胞的测序质量 ----
+qcols = ["n_genes_by_counts", "total_counts", "pct_counts_mt"]
+print(neg.obs[qcols].describe().loc[["mean", "50%", "min", "max"]].round(1))
+print("基因数 < 200 的细胞:", int((neg.obs.n_genes_by_counts < 200).sum()))
+print("线粒体比例 >= 10% 的细胞:", int((neg.obs.pct_counts_mt >= 10).sum()),
+      f"({(neg.obs.pct_counts_mt >= 10).mean():.1%})")
+print("若按常规阈值（>=200 基因 & mt<10%）过滤，剩余细胞数:",
+      int(((neg.obs.n_genes_by_counts >= 200) & (neg.obs.pct_counts_mt < 10)).sum()),
+      "（原文/本复现使用 97,631）")
+
+fig, axes = plt.subplots(1, 3, figsize=(10.5, 2.8))
+axes[0].hist(neg.obs.n_genes_by_counts, bins=80, color="#4c78a8")
+axes[0].set_xlabel("genes / cell")
+axes[1].hist(np.log10(neg.obs.total_counts), bins=80, color="#4c78a8")
+axes[1].set_xlabel("log10(UMI / cell)")
+axes[2].hist(neg.obs.pct_counts_mt, bins=80, color="#4c78a8")
+axes[2].set_xlabel("mitochondrial reads (%)"); axes[2].axvline(10, ls="--", c="red", lw=1)
+fig.suptitle(f"CD45− cells QC (n = {neg.n_obs:,})", fontsize=10)
+fig.tight_layout(); fig.savefig(f"{FIG}/qc_scrna.png", bbox_inches="tight"); plt.show()
 """)
 
 
@@ -518,6 +593,33 @@ for name, path in BW.items():
     print(f"{name}: center {mu[BINS//2]:.3f}, flank {mu[:6].mean():.3f}")
 """)
 
+md(r"""
+**ChIP-seq 质控**：如果峰集与 bigWig 对得上、且信号是特异的，应当看到
+① 峰中心信号明显高于侧翼；② TP63 敲低后中心信号下降。下面用刚算好的矩阵检查这两点。
+""")
+
+rc(r"""
+# ---- QC 2：ChIP-seq 信号质量控制 ----
+m_sc = mats["TE5 TP63 ChIP"]; m_kd = mats["TE5 TP63 knockdown"]
+ctr = slice(BINS // 2 - 2, BINS // 2 + 2)        # 峰中心 ±100 bp
+edge = np.r_[0:5, BINS - 5:BINS]                 # 两端 ±250 bp
+sc_c, sc_f = m_sc[:, ctr].mean(1), m_sc[:, edge].mean(1)
+kd_c, kd_f = m_kd[:, ctr].mean(1), m_kd[:, edge].mean(1)
+ok = (sc_c > 0) | (kd_c > 0)                     # 有信号覆盖的峰
+
+qc_chip = pd.DataFrame({
+    "TE5 TP63 ChIP":      [sc_c[ok].mean(), sc_f[ok].mean(), sc_c[ok].mean() / sc_f[ok].mean()],
+    "TE5 TP63 knockdown": [kd_c[ok].mean(), kd_f[ok].mean(), kd_c[ok].mean() / kd_f[ok].mean()],
+}, index=["峰中心 (±100 bp) 均值", "侧翼 (±3 kb 端) 均值", "中心/侧翼 富集倍数"]).round(2)
+print(qc_chip)
+print(f"峰中心 > 侧翼 的峰比例（对照）: {(sc_c[ok] > sc_f[ok]).mean():.1%}")
+ratio = (kd_c[ok] + 0.01) / (sc_c[ok] + 0.01)
+print(f"TP63-KD 后中心信号下降的峰比例: {(ratio < 1).mean():.1%}；"
+      f"中位 log2(KD/对照) = {np.median(np.log2(ratio)):.2f}")
+print("合并后峰宽中位数:", int(np.median(tp63_peak.end - tp63_peak.start)), "bp |",
+      "有信号覆盖的峰:", int(ok.sum()), "/", len(tp63_peak))
+""")
+
 rc(r"""
 # Fig 7A：平均信号曲线 + 按信号排序的热图
 x = np.linspace(-FLANK, FLANK, BINS, endpoint=False)
@@ -654,6 +756,12 @@ md(r"""
 | 3C/D | TP63-low 中 CD8⁺ T 比例更高（中位 52.29% vs 40.07%）；9 vs 9 例、9001 vs 11,012 个 T 细胞 | 9 vs 9 例、9001 vs 11,012 个 T 细胞；CD8⁺ 比例中位 60.7% vs 43.8%（P = 0.042）；CD8 naive 4.0% vs 0.2%（P = 0.009）；Treg 22.1% vs 35.1%（P = 0.006） |
 | 7A | TP63 峰中心 ±3 kb 信号显著富集 | TE5 TP63 ChIP 中心 1.09 vs 边缘 0.11（≈10×）；TP63-KD 后降至 0.44 |
 | 7B | TP63/STAT1 共占区域及其基因组分布 | TP63∩STAT1 = 5,708/34,266（16.7%），STAT1∩TP63 = 5,647/16,986（33.2%）；共占区域启动子占比略高于各自独有区域 |
+
+**质控（QC）**：scRNA 端计算了每个细胞的基因数、UMI 数和线粒体比例并画出分布
+（`notebook/figs/qc_scrna.png`）：没有基因数 <200 的细胞，但有 11,203 个（11.5%）
+细胞线粒体比例 ≥10%——若按常见阈值过滤会把细胞数降到 86,428，与原文 97,631 不符，
+因此沿用作者已质控的矩阵、不做二次过滤。ChIP 端见「QC 2」：峰中心相对侧翼有明显富集，
+TP63 敲低后中心信号下降，说明峰集与 bigWig 对齐、信号特异。
 
 **与原文的差异**（逐条记录，便于评估复现质量）
 

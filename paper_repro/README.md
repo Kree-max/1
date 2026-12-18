@@ -11,6 +11,10 @@ scRNA-seq（Fig. 3A–D）与 ChIP-seq（Fig. 7A–B）分析。
 paper_repro/
 ├── build_nb.py            # 由脚本生成 notebook/paper_repro.ipynb
 ├── dlchunks.py            # NCBI 分块并行下载器（带长度校验与重试）
+├── environment.yml        # conda 环境定义（py-bio，Python 3.11，固定版本）
+├── requirements.txt       # 等价的 pip 依赖清单
+├── setup_env.sh           # 一键创建环境并注册 Jupyter kernel
+├── nb2pdf.py              # HTML → A4 PDF（weasyprint）导出脚本
 ├── notebook/
 │   ├── paper_repro.ipynb  # 主体：完整分析流程 + 输出 + 简洁注释（已执行）
 │   └── figs/              # 导出的图件 PNG
@@ -43,13 +47,46 @@ python dlchunks.py <url> <out> [connections] [chunk_mb]
 
 ## 环境
 
-conda 环境 `py-bio`（Python 3.11）：scanpy 1.11、anndata、pyBigWig、pandas、
-numpy、scipy、matplotlib、numba/umap。
+conda 环境 `py-bio`（Python 3.11）。所有依赖版本固定在 `environment.yml`
+（conda 版）/ `requirements.txt`（pip 版）中，与执行 notebook 时的环境一致：
+
+| 类别 | 主要包（版本） |
+|---|---|
+| 单细胞 | scanpy 1.11.5, anndata 0.12.19, umap-learn 0.6.0, pynndescent 0.7.0, scikit-learn 1.9.1, igraph 1.0.0, leidenalg 0.12.0 |
+| 数值/绘图 | numpy 2.1.0, pandas 2.3.3, scipy 1.17.1, matplotlib 3.11.2, h5py 3.14.0, numba 0.68.1 |
+| ChIP-seq | pyBigWig 0.3.30（liftOver、合并峰、基因组注释均为纯 Python 实现） |
+| notebook/导出 | jupyter 1.1.1, notebook 7.6.5, ipykernel 7.4.0, nbconvert 7.17.2, nbformat 5.11.1, weasyprint 70.0 |
+
+### 安装
+
+```bash
+# 方式一：conda（推荐）
+bash setup_env.sh            # = conda env create -f environment.yml + 注册 kernel "py-bio"
+# 方式二：已有 Python 3.11 环境
+pip install -r requirements.txt
+python -m ipykernel install --user --name py-bio --display-name "Python (bio)"
+```
+
+### 运行
+
+```bash
+# 1) 在 notebook 首个单元设置 ROOT，指向解压后的数据目录（默认 paper_repro 上一级的 raw/）
+# 2) 执行 notebook（首次约 30–60 分钟，UMAP/leiden 较慢）
+python -m jupyter nbconvert --to notebook --execute --inplace notebook/paper_repro.ipynb \
+    --ExecutePreprocessor.kernel_name=py-bio --ExecutePreprocessor.timeout=7200
+# 3) 导出 HTML 与 PDF
+python -m jupyter nbconvert --to html notebook/paper_repro.ipynb --output paper_repro.html
+python nb2pdf.py paper_repro.html paper_repro.pdf
+```
 
 > `numba ≥ 0.66` 对 njit 参数的内存布局检查变严，`sc.pp.neighbors` 会报
 > `TypingError: No conversion from array(float32, 2d, A) to array(float32, 2d, C)`。
 > `work/numba_compat.py` 在调用 `umap.compute_membership_strengths` 前把 `knn_dists`
 > 转成 C 连续数组，notebook 第 1 个代码单元里也有同一补丁。
+>
+> 另：部分 scipy 版本下 `csr_array` 没有 `getnnz`，notebook 第 1 个代码单元同样用
+> `getnnz = _getnnz` 做了兼容。原始测序 reads 的处理（samtools/bowtie2/macs2 等）
+> 未出现在复现流程中——这里全部基于 GEO 发布的 processed 数据。
 
 ## 复现结果要点
 

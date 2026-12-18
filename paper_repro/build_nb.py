@@ -570,6 +570,55 @@ print("chr3 max coordinate after liftover:", int(tp63_peak.query("chr=='chr3'").
       "(hg19 chr3 = 198,022,430)")
 """)
 
+md(r"""
+### ChIP-seq 数据长什么样：一个位点的信号轨道
+
+ChIP-seq 的原始数据是「每条染色体的每个碱基一个信号值」（bigWig），峰集（BED）只是
+从信号里挑出来的区间。下面取一个 TE5 对照信号最强的 TP63 峰，画出它 ±20 kb 范围内的
+原始信号轨道（类似 genome browser 的 view），并打印 bigWig 的原始记录。
+""")
+
+rc(r"""
+# 选一个 TE5 对照信号最强的 TP63 峰作为示例
+bw_sc = pyBigWig.open(f"{RAW}/GSM4486150_TE5_Scramble_TP63_ChIP.bw")
+bw_kd = pyBigWig.open(f"{RAW}/GSM4486152_TE5_TP63_KD_TP63_ChIP.bw")
+cand = tp63_peak.iloc[::20].reset_index(drop=True)
+_ctr = ((cand.start + cand.end) // 2).values
+_sig = np.array([(bw_sc.stats(c, int(p) - 100, int(p) + 100, type="mean")[0] or 0.0)
+                 if c in bw_sc.chroms() else 0.0
+                 for c, p in zip(cand.chr, _ctr)])
+best = cand.iloc[int(_sig.argmax())]
+print("示例峰:", best.chr, int(best.start), int(best.end),
+      "| 中心 ±100 bp 平均信号:", round(float(_sig.max()), 2))
+
+# bigWig 原始记录长这样：染色体 / 起始 / 终止 / 信号值
+iv = bw_sc.intervals(best.chr, int(best.start) - 200, int(best.end) + 200)
+_iv = pd.DataFrame(iv[:8], columns=["start", "end", "value"])
+_iv.insert(0, "chrom", best.chr)
+print("\nbigWig intervals 前 8 条:")
+print(_iv.round(3))
+
+# genome browser 式轨道图：±20 kb 窗口，每 100 bp 取平均
+w, nbin = 20000, 400
+lo, hi = int((best.start + best.end) // 2) - w, int((best.start + best.end) // 2) + w
+x = np.linspace(lo, hi, nbin)
+
+def track(bw):
+    return np.nan_to_num(np.array(bw.stats(best.chr, lo, hi, nBins=nbin, type="mean"),
+                                  dtype=float))
+
+fig, axes = plt.subplots(2, 1, figsize=(10, 3.6), sharex=True)
+for ax, bw, lab, col in [(axes[0], bw_sc, "TE5 TP63 ChIP (Scramble)", "#08519c"),
+                         (axes[1], bw_kd, "TE5 TP63 knockdown", "#cb181d")]:
+    ax.fill_between(x, track(bw), color=col, lw=0)
+    ax.axvspan(best.start, best.end, color="orange", alpha=0.35, lw=0)
+    ax.set_ylabel("signal"); ax.set_title(lab, fontsize=9, loc="left")
+axes[1].set_xlabel(f"{best.chr} position (bp)   [orange = TP63 peak]")
+fig.tight_layout(); fig.savefig(f"{FIG}/chipseq_track_example.png", bbox_inches="tight")
+plt.show()
+bw_sc.close(); bw_kd.close()
+""")
+
 rc(r"""
 # 以峰中心为锚点，从 bigWig 取 ±3 kb 的 mean signal（读 per-million 归一化后的值）
 FLANK, BINS = 3000, 120
@@ -591,6 +640,12 @@ for name, path in BW.items():
     mats[name] = matrix_at_peaks(path, tp63_peak)
     mu = mats[name].mean(axis=0)
     print(f"{name}: center {mu[BINS//2]:.3f}, flank {mu[:6].mean():.3f}")
+
+# 7A 用的信号矩阵长这样：行 = 34,266 个 TP63 峰，列 = 峰中心 ±3 kb 的 120 个 bin
+_x = np.round(np.linspace(-FLANK, FLANK, BINS, endpoint=False)).astype(int)
+print("\n矩阵形状:", mats["TE5 TP63 ChIP"].shape, "| 前 5 行、每 10 个 bin 取一列:")
+print(pd.DataFrame(mats["TE5 TP63 ChIP"][:5, ::10].round(3), columns=_x[::10],
+                   index=[f"peak{i}" for i in range(5)]))
 """)
 
 md(r"""
